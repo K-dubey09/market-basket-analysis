@@ -163,38 +163,47 @@ The dashboard opens at <http://localhost:8501>; the API at <http://localhost:500
 ## ☁️ Run the notebook on Kaggle (standalone)
 
 `notebooks/analysis.ipynb` is **self-contained** — it does not import the
-repo's `src/` package, so it runs on Kaggle with no extra uploads beyond the
-data file. It auto-detects the dataset in three places, in order:
+repo's `src/` package, so it runs on Kaggle with only the dataset added. It
+auto-detects the dataset in four places, in this order:
 
-1. `/kaggle/input/<anything>/dataset.csv` (where Kaggle mounts your uploaded dataset)
-2. `/kaggle/input/<anything>/*.csv` (any CSV you uploaded)
-3. `data/dataset.csv` or `../data/dataset.csv` (local clone of this repo)
+1. `/kaggle/input/market-basket-analysis/*.csv` — **the project's private
+   Kaggle dataset** [`kushagradubey09/market-basket-analysis`](https://www.kaggle.com/datasets/kushagradubey09/market-basket-analysis).
+   Matches `dataset.csv` *and* `dataset (2).csv` (the filename Kaggle assigns
+   on re-upload) — any `*.csv` inside that folder is picked up.
+2. `/kaggle/input/<anything>/dataset.csv` — any other Kaggle dataset that
+   ships a `dataset.csv`.
+3. `/kaggle/input/<anything>/*.csv` — any CSV you uploaded to Kaggle.
+4. `data/dataset.csv` or `../data/dataset.csv` — local clone of this repo.
 
 You never need to edit a path.
 
-### What to upload to Kaggle
+### What you need on Kaggle
 
-| Upload as | File from this repo | Why |
+| Where | What | Why |
 |---|---|---|
-| **Dataset** → Kaggle → *Add Data* → *New Dataset* | `data/dataset.csv` | The 5,000-row input data |
-| **Notebook** → Kaggle → *Create* → *New Notebook* → *File → Upload Notebook* | `notebooks/analysis.ipynb` | This notebook |
+| **Add Data** → search your datasets | the **`market-basket-analysis`** dataset (already in your Kaggle account, private) | The 5,000-row input data, mounted at `/kaggle/input/market-basket-analysis/` |
+| **New Notebook** → File → Upload Notebook | `notebooks/analysis.ipynb` (from this repo) | This notebook |
 
 ### Steps
 
-1. Go to **Kaggle → Add Data → New Dataset** and upload `data/dataset.csv`.
-   Name it anything (e.g. `market-basket-data`). Kaggle mounts it at
-   `/kaggle/input/market-basket-data/`.
+1. In your Kaggle notebook, click **Add Data** and add the dataset
+   **[market-basket-analysis](https://www.kaggle.com/datasets/kushagradubey09/market-basket-analysis)**
+   (private, owned by your Kaggle account). Kaggle mounts it at
+   `/kaggle/input/market-basket-analysis/`. The file inside may be named
+   `dataset (2).csv` — the notebook picks up **any** `*.csv` in that folder,
+   so the filename doesn't matter.
 2. **Create → New Notebook → File → Upload Notebook** and choose
    `notebooks/analysis.ipynb`.
 3. (Optional) **Settings → Internet → On** only if `mlxtend` is missing —
    Kaggle usually ships it; the notebook auto-installs it if not.
-4. **Run All.** The first code cell auto-detects the dataset; the notebook
-   cleans, mines Apriori + FP-Growth rules, and renders every chart inline.
+4. **Run All.** The first code cell auto-detects the dataset at
+   `/kaggle/input/market-basket-analysis/...`; the notebook cleans, mines
+   Apriori + FP-Growth rules, and renders every chart inline.
 
 > **You do NOT need to upload the Python source** (`src/`, `app/`,
 > `config.py`) to Kaggle. The notebook re-implements the minimal cleaning
 > logic inline and matches the dashboard's defaults, so Kaggle and the
-> dashboard produce the same numbers.
+> dashboard produce the same numbers (123 rules, 69 frequent itemsets).
 
 ---
 

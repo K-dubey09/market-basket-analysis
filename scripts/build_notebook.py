@@ -59,10 +59,14 @@ mining, and visualises the results.
 
 ### How to run on Kaggle
 
-1. **Upload the dataset.** Go to *Kaggle → Add Data → New Dataset* (or use an
-   existing one) and upload **`dataset.csv`** (the 5,000-row file from this
-   repo's `data/` folder). Name the dataset anything, e.g. `market-basket-data`.
-   Kaggle mounts it at `/kaggle/input/market-basket-data/`.
+1. **Add the dataset to your notebook.** In your Kaggle notebook, click
+   **Add Data** and select the dataset
+   **[market-basket-analysis](https://www.kaggle.com/datasets/kushagradubey09/market-basket-analysis)**
+   (a private dataset owned by your Kaggle account). Kaggle mounts it at
+   `/kaggle/input/market-basket-analysis/`. The file inside may be named
+   `dataset (2).csv` (Kaggle adds the `(2)` on re-upload) — the notebook
+   picks up **any** `*.csv` inside that folder automatically, so the
+   filename doesn't matter.
 
 2. **Upload this notebook.** *Create → New Notebook → File → Upload Notebook*
    and choose `notebooks/analysis.ipynb` from this repo.
@@ -71,18 +75,19 @@ mining, and visualises the results.
    `pip install` missing packages. Kaggle already ships `pandas`, `numpy`,
    `matplotlib` and `mlxtend`, so you usually don't need to.
 
-4. **Run All.** The first cell auto-detects the dataset in
-   `/kaggle/input/...`; you don't need to edit any path.
+4. **Run All.** The first code cell auto-detects the dataset in
+   `/kaggle/input/market-basket-analysis/`; you don't need to edit any path.
 
-### What to upload to Kaggle
+### What you need on Kaggle
 
-| Upload as | File from this repo | Why |
+| Where | What | Why |
 |---|---|---|
-| **Dataset** (Kaggle → Add Data) | `data/dataset.csv` | The 5,000-row input data |
-| **Notebook** (Kaggle → New Notebook) | `notebooks/analysis.ipynb` | This file |
+| **Add Data** → search your datasets | the **`market-basket-analysis`** dataset (already in your Kaggle account) | The 5,000-row input data, mounted at `/kaggle/input/market-basket-analysis/` |
+| **New Notebook** → File → Upload Notebook | `notebooks/analysis.ipynb` (from this repo) | This notebook |
 
 That's it — you do **not** need to upload the Python source (`src/`, `app/`,
-`config.py`). This notebook is self-contained.
+`config.py`) to Kaggle. This notebook is self-contained and re-implements
+the minimal cleaning inline, so it matches the dashboard's numbers.
 """),
 
     code("""# === Setup ============================================================
@@ -120,33 +125,55 @@ import mlxtend; print("mlxtend", mlxtend.__version__)
 
     md("""### Locate the dataset (auto-detect — no path editing needed)
 
-The notebook looks for `dataset.csv` in three places, in order:
+The notebook looks for the dataset in four places, in this order:
 
-1. `/kaggle/input/<anything>/dataset.csv` — where Kaggle mounts your uploaded dataset
-2. `/kaggle/input/<anything>/*.csv` — any CSV you uploaded to Kaggle
-3. `data/dataset.csv` or `../data/dataset.csv` — when running inside a local clone of the repo
+1. `/kaggle/input/market-basket-analysis/*.csv` — **the project's private
+   Kaggle dataset** (add it via *Add Data*). Matches `dataset.csv` *and*
+   `dataset (2).csv` (the filename Kaggle assigns on re-upload).
+2. `/kaggle/input/<anything>/dataset.csv` — any other Kaggle dataset that
+   ships a `dataset.csv`.
+3. `/kaggle/input/<anything>/*.csv` — any CSV you uploaded to Kaggle.
+4. `data/dataset.csv` or `../data/dataset.csv` — local clone of this repo.
 
-If none is found, it raises a clear error telling you what to upload.
+If none is found, it raises a clear error telling you what to add.
 """),
 
     code("""# === Locate the dataset =================================================
 def find_dataset() -> str:
-    \"\"\"Return the path to the dataset CSV, auto-detected on Kaggle or local.\"\"\"
-    # 1. Kaggle: any uploaded dataset containing dataset.csv
+    \"\"\"Return the path to the dataset CSV, auto-detected on Kaggle or local.
+
+    Priority order (the first match wins):
+      1. The project's own Kaggle dataset 'market-basket-analysis'
+         (private), mounted at /kaggle/input/market-basket-analysis/.
+         Handles the 'dataset (2).csv' filename Kaggle produces on re-upload.
+      2. Any /kaggle/input/<anything>/dataset.csv  (generic Kaggle upload).
+      3. Any /kaggle/input/<anything>/*.csv        (any uploaded CSV).
+      4. data/dataset.csv / ../data/dataset.csv     (local clone of this repo).
+    \"\"\"
+    # 1. The project's private Kaggle dataset (slug: kushagradubey09/market-basket-analysis).
+    #    Kaggle mounts it at /kaggle/input/market-basket-analysis/ — pick ANY csv
+    #    inside it (works for 'dataset.csv' AND 'dataset (2).csv').
+    proj_dir = "/kaggle/input/market-basket-analysis"
+    if os.path.isdir(proj_dir):
+        csvs = sorted(glob.glob(os.path.join(proj_dir, "*.csv")))
+        if csvs:
+            return csvs[0]
+    # 2. Any other Kaggle dataset that ships a 'dataset.csv'
     kaggle_hits = sorted(glob.glob("/kaggle/input/*/dataset.csv"))
     if kaggle_hits:
         return kaggle_hits[0]
-    # 2. Kaggle: any other CSV the user uploaded
+    # 3. Any other CSV the user uploaded to Kaggle
     other_csv = sorted(glob.glob("/kaggle/input/*/*.csv"))
     if other_csv:
         return other_csv[0]
-    # 3. Local clone of the repo (run from notebooks/ or repo root)
+    # 4. Local clone of the repo (run from notebooks/ or repo root)
     for rel in ("data/dataset.csv", "../data/dataset.csv", "./dataset.csv"):
         if os.path.exists(rel):
             return rel
     raise FileNotFoundError(
         "dataset.csv not found.\\n"
-        "On Kaggle: Add Data → upload data/dataset.csv as a Dataset, then re-run.\\n"
+        "On Kaggle: click 'Add Data' and add the dataset 'market-basket-analysis' "
+        "(kushagradubey09/market-basket-analysis), then re-run.\\n"
         "Locally: run this notebook from the repo root or notebooks/ folder."
     )
 
