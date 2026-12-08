@@ -73,17 +73,38 @@ through reactive controls.
 """),
 
     code("""# === Setup ============================================================
+# Silence ALL warnings BEFORE importing anything else. Python 3.12+
+# deprecates datetime.utcnow(), and the Kaggle jupyter_client (session.py)
+# still calls it to timestamp every kernel message — so the deprecation
+# warning fires continuously during execution. Suppressing first means
+# the kernel's own message-building never surfaces it. simplefilter resets
+# every filter so nothing registered earlier can re-emit, and the targeted
+# filter is a belt-and-suspenders for that exact message. We also export
+# PYTHONWARNINGS=ignore so any subprocess we spawn (pip install, etc.)
+# inherits the same default.
+import os as _os
+_os.environ.setdefault("PYTHONWARNINGS", "ignore")
+
+import warnings as _w
+_w.simplefilter("ignore")
+_w.filterwarnings("ignore",
+    message="datetime\\.datetime\\.utcnow\\(\\) is deprecated.*",
+    category=DeprecationWarning)
+
 # Install mlxtend if the runtime doesn't ship it (no-op if already present).
 import subprocess, sys
 try:
     import mlxtend
 except ImportError:
-    subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "mlxtend"])
+    subprocess.check_call(
+        [sys.executable, "-W", "ignore", "-m", "pip", "install", "-q", "mlxtend"],
+        env={**_os.environ, "PYTHONWARNINGS": "ignore"},
+    )
 
 import os
 import glob
 import warnings
-warnings.filterwarnings("ignore")
+warnings.simplefilter("ignore")
 
 import pandas as pd
 import numpy as np

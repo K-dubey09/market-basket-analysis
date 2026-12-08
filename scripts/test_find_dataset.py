@@ -9,8 +9,7 @@ the exact code tested here.
 Cases covered:
   A. Kaggle mount containing 'dataset (2).csv'  (the user's real scenario —
      space + parentheses, no fixed folder name assumed).
-  B. Kaggle mount containing 'dataset.csv' under an arbitrary folder name.
-  C. Multiple mounted CSVs, only one matches the schema — that one wins,
+  B. Kaggle mount containing 'dataset.csv' under an arbitrary folder name.  C. Multiple mounted CSVs, only one matches the schema — that one wins,
      even if a non-matching CSV sorts first alphabetically.
   D. No Kaggle mount — local 'data/' clone is used.
   E. Nothing matches — FileNotFoundError with a helpful message.
@@ -21,6 +20,17 @@ import shutil
 import sys
 import tempfile
 from pathlib import Path
+
+# Silence deprecation warnings BEFORE importing third-party libs. Python 3.12+
+# deprecates datetime.utcnow(); the Kaggle jupyter_client (session.py) still
+# calls it, so the warning fires during notebook execution. Suppress first.
+import os as _os
+_os.environ.setdefault("PYTHONWARNINGS", "ignore")
+import warnings as _w
+_w.simplefilter("ignore")
+_w.filterwarnings("ignore",
+    message="datetime\\.datetime\\.utcnow\\(\\) is deprecated.*",
+    category=DeprecationWarning)
 
 import nbformat
 import pandas as pd

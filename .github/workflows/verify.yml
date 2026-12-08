@@ -52,9 +52,17 @@ jobs:
         run: python scripts/verify_dashboard.py
 
       - name: Execute the notebook headless
+        env:
+          PYTHONWARNINGS: "ignore"
         run: |
           python - <<'PY'
-          import warnings; warnings.filterwarnings("ignore")
+          import warnings
+          warnings.simplefilter("ignore")
+          warnings.filterwarnings(
+              "ignore",
+              message=r"datetime\.datetime\.utcnow\(\) is deprecated.*",
+              category=DeprecationWarning,
+          )
           from nbclient import NotebookClient
           from nbformat import read
           nb = read("notebooks/analysis.ipynb", as_version=4)
@@ -65,8 +73,16 @@ jobs:
           PY
 
       - name: Verify the Kaggle dataset-path detection
+        env:
+          PYTHONWARNINGS: "ignore"
         run: |
           python scripts/test_find_dataset.py
+
+      - name: Verify the utcnow() deprecation warning is suppressed
+        env:
+          PYTHONWARNINGS: "ignore"
+        run: |
+          python scripts/test_utcnow_suppression.py
 
       - name: Smoke-test the Flask API
         run: |
