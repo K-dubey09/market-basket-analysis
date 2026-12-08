@@ -160,50 +160,30 @@ The dashboard opens at <http://localhost:8501>; the API at <http://localhost:500
 
 ---
 
-## ☁️ Run the notebook on Kaggle (standalone)
+## ☁️ Run the notebook on Kaggle
 
 `notebooks/analysis.ipynb` is **self-contained** — it does not import the
-repo's `src/` package, so it runs on Kaggle with only the dataset added. It
-auto-detects the dataset in four places, in this order:
+repo's `src/` package, so it runs on Kaggle with only the dataset attached.
+Rather than assuming a fixed mount path, the loader locates the dataset
+**by content**: it recursively scans every CSV reachable in the environment
+(Kaggle mounts under `/kaggle/input/`; a local clone under `data/`), reads
+each file's header, and returns the first whose columns match the
+transaction schema (`transaction_id`, `customer_id`, `product_name`,
+`category`, `quantity`, `price`, `timestamp`, `is_anomaly`). Discovery is
+therefore independent of the dataset's title on Kaggle, the folder Kaggle
+mounts it under, and the `(2)` suffix Kaggle appends to a re-uploaded file
+name — no path is ever hardcoded, and no path needs editing.
 
-1. `/kaggle/input/market-basket-analysis/*.csv` — **the project's private
-   Kaggle dataset** [`kushagradubey09/market-basket-analysis`](https://www.kaggle.com/datasets/kushagradubey09/market-basket-analysis).
-   Matches `dataset.csv` *and* `dataset (2).csv` (the filename Kaggle assigns
-   on re-upload) — any `*.csv` inside that folder is picked up.
-2. `/kaggle/input/<anything>/dataset.csv` — any other Kaggle dataset that
-   ships a `dataset.csv`.
-3. `/kaggle/input/<anything>/*.csv` — any CSV you uploaded to Kaggle.
-4. `data/dataset.csv` or `../data/dataset.csv` — local clone of this repo.
+The dataset used in this project is
+[`kushagradubey09/market-basket-analysis`](https://www.kaggle.com/datasets/kushagradubey09/market-basket-analysis)
+(a 5,000-row private Kaggle dataset). Once it is attached to the notebook
+via *Add Data*, the loader resolves it automatically on `Run All`.
 
-You never need to edit a path.
-
-### What you need on Kaggle
-
-| Where | What | Why |
-|---|---|---|
-| **Add Data** → search your datasets | the **`market-basket-analysis`** dataset (already in your Kaggle account, private) | The 5,000-row input data, mounted at `/kaggle/input/market-basket-analysis/` |
-| **New Notebook** → File → Upload Notebook | `notebooks/analysis.ipynb` (from this repo) | This notebook |
-
-### Steps
-
-1. In your Kaggle notebook, click **Add Data** and add the dataset
-   **[market-basket-analysis](https://www.kaggle.com/datasets/kushagradubey09/market-basket-analysis)**
-   (private, owned by your Kaggle account). Kaggle mounts it at
-   `/kaggle/input/market-basket-analysis/`. The file inside may be named
-   `dataset (2).csv` — the notebook picks up **any** `*.csv` in that folder,
-   so the filename doesn't matter.
-2. **Create → New Notebook → File → Upload Notebook** and choose
-   `notebooks/analysis.ipynb`.
-3. (Optional) **Settings → Internet → On** only if `mlxtend` is missing —
-   Kaggle usually ships it; the notebook auto-installs it if not.
-4. **Run All.** The first code cell auto-detects the dataset at
-   `/kaggle/input/market-basket-analysis/...`; the notebook cleans, mines
-   Apriori + FP-Growth rules, and renders every chart inline.
-
-> **You do NOT need to upload the Python source** (`src/`, `app/`,
-> `config.py`) to Kaggle. The notebook re-implements the minimal cleaning
-> logic inline and matches the dashboard's defaults, so Kaggle and the
-> dashboard produce the same numbers (123 rules, 69 frequent itemsets).
+The notebook re-implements the minimal cleaning logic inline and uses the
+same thresholds as `config.py`, so it and the Streamlit dashboard report
+identical numbers (123 rules, 69 frequent itemsets). The Python source
+(`src/`, `app/`, `config.py`) is not required on Kaggle — the notebook is
+the analysis artifact; the dashboard is its interactive counterpart.
 
 ---
 

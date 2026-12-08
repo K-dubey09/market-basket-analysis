@@ -67,7 +67,6 @@ jobs:
       - name: Verify the Kaggle dataset-path detection
         run: |
           python scripts/test_find_dataset.py
-          python scripts/test_notebook_kaggle_path.py
 
       - name: Smoke-test the Flask API
         run: |

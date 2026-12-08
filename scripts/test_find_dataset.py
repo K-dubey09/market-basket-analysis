@@ -1,131 +1,133 @@
-"""Unit-test find_dataset() logic without needing /kaggle/ (root-protected).
+"""Verify the notebook's find_dataset() against simulated Kaggle mounts.
 
-We can't create /kaggle/input/... on this sandbox (no root write), so we
-replicate the function's exact logic and drive it against a temp directory
-that mimics the Kaggle mount layout, including the 'dataset (2).csv'
-filename (space + parentheses) the user's private dataset produces.
+This test does NOT re-implement find_dataset (a stub would drift from the
+notebook). Instead it extracts the real cell source from the notebook,
+substitutes the literal search roots with a temp directory that mimics the
+Kaggle mount layout, and executes it. So the exact code the user runs is
+the exact code tested here.
+
+Cases covered:
+  A. Kaggle mount containing 'dataset (2).csv'  (the user's real scenario —
+     space + parentheses, no fixed folder name assumed).
+  B. Kaggle mount containing 'dataset.csv' under an arbitrary folder name.
+  C. Multiple mounted CSVs, only one matches the schema — that one wins,
+     even if a non-matching CSV sorts first alphabetically.
+  D. No Kaggle mount — local 'data/' clone is used.
+  E. Nothing matches — FileNotFoundError with a helpful message.
 """
-import os
 import glob
-import tempfile
+import os
 import shutil
+import sys
+import tempfile
 from pathlib import Path
 
+import nbformat
+import pandas as pd
 
-def find_dataset(root: str, csvs_in_kaggle_proj=None, generic_kaggle=None,
-                 local_rels=()):
-    """Faithful copy of the notebook's find_dataset() with injectable roots.
+REPO_ROOT = Path(__file__).resolve().parent.parent
+NOTEBOOK = REPO_ROOT / "notebooks" / "analysis.ipynb"
+REAL_CSV = REPO_ROOT / "data" / "dataset.csv"          # has the full schema
+DICT_CSV = REPO_ROOT / "data" / "data_dictionary.csv"  # does NOT match schema
 
-    Priority order (first match wins):
-      1. The project's own Kaggle dataset 'market-basket-analysis'
-         mounted at /kaggle/input/market-basket-analysis/ — any *.csv inside.
-      2. Any /kaggle/input/<anything>/dataset.csv  (generic Kaggle upload).
-      3. Any /kaggle/input/<anything>/*.csv        (any uploaded CSV).
-      4. local_rels                                (local clone of repo).
+
+def extract_find_dataset_cell() -> str:
+    """Return the source of the notebook cell that defines find_dataset()."""
+    nb = nbformat.read(NOTEBOOK, as_version=4)
+    for c in nb.cells:
+        if c.cell_type == "code" and "def find_dataset" in c.source:
+            return c.source
+    raise RuntimeError("find_dataset cell not found in notebook")
+
+
+def run_real_cell(mount_root, local_root=None):
+    """Execute the real find_dataset cell with search roots redirected.
+
+    Replaces '/kaggle/input' -> mount_root, and the local-clone fallbacks
+    -> local_root variants, so the cell's own glob logic runs against temp
+    dirs. Returns the resolved DATA_PATH (or raises FileNotFoundError).
     """
-    proj_dir = os.path.join(root, "market-basket-analysis")
-    if os.path.isdir(proj_dir):
-        csvs = sorted(glob.glob(os.path.join(proj_dir, "*.csv")))
-        if csvs:
-            return csvs[0]
-    kaggle_hits = sorted(glob.glob(os.path.join(root, "*/dataset.csv")))
-    if kaggle_hits:
-        return kaggle_hits[0]
-    other_csv = sorted(glob.glob(os.path.join(root, "*/*.csv")))
-    if other_csv:
-        return other_csv[0]
-    for rel in local_rels:
-        if os.path.exists(rel):
-            return rel
-    raise FileNotFoundError(
-        "dataset.csv not found.\\n"
-        "On Kaggle: click 'Add Data' and add the dataset 'market-basket-analysis' "
-        "(kushagradubey09/market-basket-analysis), then re-run.\\n"
-        "Locally: run this notebook from the repo root or notebooks/ folder."
-    )
+    src = extract_find_dataset_cell()
+    src = src.replace('"/kaggle/input"', repr(mount_root))
+    if local_root is None:
+        # drop the local-clone fallbacks entirely so only the Kaggle root is scanned
+        src = src.replace('"data", "../data", "../../data",', "")
+    else:
+        src = src.replace('"data", "../data", "../../data",', repr(local_root) + ",")
+    ns = {"os": os, "glob": glob, "pd": pd}
+    exec(src, ns)
+    return ns["DATA_PATH"]
 
 
-def setup(mount_dir, files):
-    """Create mount_dir with the given relative file paths."""
-    if os.path.isdir(mount_dir):
-        shutil.rmtree(mount_dir)
-    for rel in files:
-        full = os.path.join(mount_dir, rel)
-        os.makedirs(os.path.dirname(full), exist_ok=True)
-        Path(full).write_text("transaction_id\nTXN000001\n")
+def write_schema_csv(path):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    shutil.copy(REAL_CSV, path)
 
 
 def check(name, cond, detail=""):
-    mark = "OK " if cond else "FAIL"
+    mark = "OK  " if cond else "FAIL"
     print(f"  [{mark}] {name}  {detail}")
     return cond
 
 
 def main():
-    tmp = tempfile.mkdtemp(prefix="kaggle_sim_")
+    tmp = tempfile.mkdtemp(prefix="kaggle_test_")
     all_ok = True
-    repo_csv = os.path.join(tmp, "data/dataset.csv")
 
-    # --- Case A: the user's real scenario ---
-    # private dataset 'market-basket-analysis' containing 'dataset (2).csv'
-    # mounted at /kaggle/input/market-basket-analysis/dataset (2).csv
-    setup(os.path.join(tmp, "input"), ["market-basket-analysis/dataset (2).csv"])
-    got = find_dataset(os.path.join(tmp, "input"))
-    expect = os.path.join(tmp, "input", "market-basket-analysis", "dataset (2).csv")
-    all_ok &= check("A: private dataset 'dataset (2).csv' is picked (space+parens)",
-                    got == expect, f"\n     got={got}\n     exp={expect}")
+    # A. user's real scenario: a mount with 'dataset (2).csv'
+    mountA = os.path.join(tmp, "A", "kaggle", "input")
+    write_schema_csv(os.path.join(mountA, "anything", "dataset (2).csv"))
+    got = run_real_cell(mountA)
+    exp = os.path.join(mountA, "anything", "dataset (2).csv")
+    all_ok &= check("A: 'dataset (2).csv' (space+parens) matched by schema",
+                    got == exp, f"\n     got={got}")
 
-    # --- Case B: private dataset with plain 'dataset.csv' (re-upload cleaned) ---
-    setup(os.path.join(tmp, "input"), ["market-basket-analysis/dataset.csv"])
-    got = find_dataset(os.path.join(tmp, "input"))
-    expect = os.path.join(tmp, "input", "market-basket-analysis", "dataset.csv")
-    all_ok &= check("B: private dataset with 'dataset.csv' is picked",
-                    got == expect, f"\n     got={got}")
+    # B. plain 'dataset.csv' in a differently-named folder
+    mountB = os.path.join(tmp, "B", "kaggle", "input")
+    write_schema_csv(os.path.join(mountB, "some-other-slug", "dataset.csv"))
+    got = run_real_cell(mountB)
+    exp = os.path.join(mountB, "some-other-slug", "dataset.csv")
+    all_ok &= check("B: arbitrary folder name matched by schema",
+                    got == exp, f"\n     got={got}")
 
-    # --- Case C: priority — project dataset beats a generic /kaggle/input/x/dataset.csv ---
-    setup(os.path.join(tmp, "input"),
-          ["market-basket-analysis/dataset (2).csv", "other-thing/dataset.csv"])
-    got = find_dataset(os.path.join(tmp, "input"))
-    expect = os.path.join(tmp, "input", "market-basket-analysis", "dataset (2).csv")
-    all_ok &= check("C: project dataset outranks a generic dataset.csv",
-                    got == expect, f"\n     got={got}")
+    # C. two mounted CSVs; the non-schema one sorts FIRST alphabetically.
+    #    (data_dictionary.csv < dataset.csv) — schema filter must skip it.
+    mountC = os.path.join(tmp, "C", "kaggle", "input", "ds")
+    os.makedirs(mountC, exist_ok=True)
+    shutil.copy(DICT_CSV, os.path.join(mountC, "data_dictionary.csv"))
+    write_schema_csv(os.path.join(mountC, "dataset.csv"))
+    got = run_real_cell(os.path.join(tmp, "C", "kaggle", "input"))
+    exp = os.path.join(mountC, "dataset.csv")
+    all_ok &= check("C: non-schema CSV (sorts first) skipped; schema CSV chosen",
+                    got == exp, f"\n     got={got}")
 
-    # --- Case D: only a generic dataset.csv present ---
-    setup(os.path.join(tmp, "input"), ["random-name/dataset.csv"])
-    got = find_dataset(os.path.join(tmp, "input"))
-    expect = os.path.join(tmp, "input", "random-name", "dataset.csv")
-    all_ok &= check("D: generic dataset.csv fallback works",
-                    got == expect, f"\n     got={got}")
-
-    # --- Case E: only a stray *.csv present ---
-    setup(os.path.join(tmp, "input"), ["random-name/whatever.csv"])
-    got = find_dataset(os.path.join(tmp, "input"))
-    expect = os.path.join(tmp, "input", "random-name", "whatever.csv")
-    all_ok &= check("E: stray *.csv fallback works",
-                    got == expect, f"\n     got={got}")
-
-    # --- Case F: no Kaggle mount -> local fallback ---
-    empty = tempfile.mkdtemp()
-    setup(empty, [])  # empty kaggle dir
-    os.makedirs(os.path.join(empty, "repo", "data"), exist_ok=True)
-    Path(os.path.join(empty, "repo", "data", "dataset.csv")).write_text("x\n")
-    local = (os.path.join(empty, "repo", "data", "dataset.csv"),)
-    got = find_dataset(empty, local_rels=local)
-    all_ok &= check("F: local fallback when no Kaggle mount",
-                    got == os.path.join(empty, "repo", "data", "dataset.csv"), f"\n     got={got}")
-
-    # --- Case G: nothing -> FileNotFoundError ---
-    empty2 = tempfile.mkdtemp()
+    # D. no Kaggle mount — local 'data/' clone is used.
+    # The cell globs 'data/**/*.csv' relative to cwd, so chdir into the repo.
+    # The returned path is therefore the RELATIVE 'data/dataset.csv'.
+    localD = os.path.join(tmp, "D", "repo")
+    write_schema_csv(os.path.join(localD, "data", "dataset.csv"))
+    cwd = os.getcwd()
+    os.chdir(localD)
     try:
-        find_dataset(empty2)
-        all_ok &= check("G: raises FileNotFoundError when nothing found", False)
+        got = run_real_cell("/nonexistent/kaggle/input", local_root="data")
+    finally:
+        os.chdir(cwd)
+    all_ok &= check("D: local data/ fallback used when no Kaggle mount",
+                    got == "data/dataset.csv", f"\n     got={got}")
+
+    # E. nothing matches -> FileNotFoundError mentioning the schema/Kaggle
+    empty = tempfile.mkdtemp()
+    try:
+        run_real_cell(empty)
+        all_ok &= check("E: raises FileNotFoundError when nothing matches", False)
     except FileNotFoundError as e:
-        all_ok &= check("G: raises FileNotFoundError when nothing found",
-                        "market-basket-analysis" in str(e), f"\n     msg={str(e)[:80]}")
+        all_ok &= check("E: raises FileNotFoundError when nothing matches",
+                        "schema" in str(e).lower() or "kaggle" in str(e).lower(),
+                        f"\n     msg={str(e)[:90]}")
 
     shutil.rmtree(tmp, ignore_errors=True)
-    print()
-    print("ALL PASSED" if all_ok else "SOME FAILED")
+    shutil.rmtree(empty, ignore_errors=True)
+    print("\n" + ("ALL PASSED" if all_ok else "SOME FAILED"))
     return 0 if all_ok else 1
 
 

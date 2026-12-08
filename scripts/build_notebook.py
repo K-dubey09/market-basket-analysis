@@ -1,16 +1,14 @@
 """Build the Kaggle-ready analysis notebook (notebooks/analysis.ipynb).
 
-The notebook is fully standalone: it does NOT import from the repo's src/
+The notebook is fully standalone: it does NOT import the repo's src/
 package (Kaggle notebooks don't have the repo on sys.path unless the user
 uploads it). Instead it re-implements the minimal cleaning logic inline and
-auto-detects the dataset in three locations, in this order:
-
-  1. /kaggle/input/<dataset-name>/dataset.csv   (Kaggle: upload dataset.csv as a Dataset)
-  2. /kaggle/input/<dataset-name>/*.csv          (any CSV the user uploaded)
-  3. ../data/dataset.csv  or  data/dataset.csv   (local clone of the repo)
-
-So the same notebook runs identically on Kaggle and locally. Every path is
-relative or environment-detected — no hardcoded /home/... or /Users/... paths.
+locates the dataset by *content*, not by path: it recursively scans every
+CSV that Kaggle mounts under /kaggle/input/ (and, locally, the repo's own
+data/ folder), reads only each file's header, and returns the first whose
+columns match the transaction schema. This is robust to the dataset's
+title, the mounted folder name, and Kaggle's `dataset (2).csv` re-upload
+renaming — no path is ever hardcoded.
 
 Run this builder to regenerate the notebook:
     python scripts/build_notebook.py
@@ -51,47 +49,31 @@ def _with_id(cell: dict, i: int) -> dict:
 cells = [
     md("""# Market Basket Analysis — Exploratory Data Analysis
 
-This notebook runs **standalone on Kaggle** (and locally too). It loads the
-retail basket dataset, cleans it, runs Apriori + FP-Growth association-rule
-mining, and visualises the results.
+This notebook is the reproducible, narrative companion to the
+**Market Basket Analysis for Retail Upselling** project. It performs the
+end-to-end analysis — data loading, cleaning, exploratory visualisation,
+and association-rule mining with Apriori and FP-Growth — entirely inline,
+without importing the project's `src/` package. This makes it portable to
+any Jupyter environment, including Kaggle notebooks, where the repository's
+Python modules are not on the path.
 
----
+The dataset is located by **content rather than by path**: the loader
+scans every CSV available in the working environment (Kaggle mounts under
+`/kaggle/input/`; a local clone under `data/`) and selects the file whose
+columns match the transaction schema. No path is ever hardcoded, so the
+notebook is agnostic to the dataset's title, the mounted folder name, and
+Kaggle's automatic file renaming on re-upload.
 
-### How to run on Kaggle
-
-1. **Add the dataset to your notebook.** In your Kaggle notebook, click
-   **Add Data** and select the dataset
-   **[market-basket-analysis](https://www.kaggle.com/datasets/kushagradubey09/market-basket-analysis)**
-   (a private dataset owned by your Kaggle account). Kaggle mounts it at
-   `/kaggle/input/market-basket-analysis/`. The file inside may be named
-   `dataset (2).csv` (Kaggle adds the `(2)` on re-upload) — the notebook
-   picks up **any** `*.csv` inside that folder automatically, so the
-   filename doesn't matter.
-
-2. **Upload this notebook.** *Create → New Notebook → File → Upload Notebook*
-   and choose `notebooks/analysis.ipynb` from this repo.
-
-3. **Turn on the internet** (Settings → Internet → On) *only if* you need to
-   `pip install` missing packages. Kaggle already ships `pandas`, `numpy`,
-   `matplotlib` and `mlxtend`, so you usually don't need to.
-
-4. **Run All.** The first code cell auto-detects the dataset in
-   `/kaggle/input/market-basket-analysis/`; you don't need to edit any path.
-
-### What you need on Kaggle
-
-| Where | What | Why |
-|---|---|---|
-| **Add Data** → search your datasets | the **`market-basket-analysis`** dataset (already in your Kaggle account) | The 5,000-row input data, mounted at `/kaggle/input/market-basket-analysis/` |
-| **New Notebook** → File → Upload Notebook | `notebooks/analysis.ipynb` (from this repo) | This notebook |
-
-That's it — you do **not** need to upload the Python source (`src/`, `app/`,
-`config.py`) to Kaggle. This notebook is self-contained and re-implements
-the minimal cleaning inline, so it matches the dashboard's numbers.
+The cleaning and mining logic mirrors `src/data_loader.py`,
+`src/apriori_miner.py`, and `src/fpgrowth_miner.py`, and the thresholds
+mirror `config.py`, so this notebook and the Streamlit dashboard report
+identical numbers. The dashboard itself (`app/dashboard.py`) is the
+interactive counterpart to this notebook — it exposes the same pipeline
+through reactive controls.
 """),
 
     code("""# === Setup ============================================================
-# Install mlxtend if Kaggle doesn't ship it (no-op if already present).
+# Install mlxtend if the runtime doesn't ship it (no-op if already present).
 import subprocess, sys
 try:
     import mlxtend
@@ -106,7 +88,13 @@ warnings.filterwarnings("ignore")
 import pandas as pd
 import numpy as np
 import matplotlib
-matplotlib.use("Agg")
+# Use an interactive backend when one is available (Kaggle / Jupyter render
+# charts inline); fall back to the headless 'Agg' backend only in a pure
+# terminal/CI context. Hardcoding Agg would suppress inline figures.
+try:
+    matplotlib.use("module://matplotlib_inline.backend_inline")
+except Exception:
+    matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import matplotlib.font_manager as fm
 
@@ -119,62 +107,66 @@ plt.rcParams["axes.unicode_minus"] = False
 plt.rcParams["figure.dpi"] = 110
 plt.rcParams["figure.constrained_layout.use"] = True
 
-print("pandas", pd.__version__, "| numpy", np.__version__)
+print("pandas", pd.__version__, "| numpy", np.__version__, "| matplotlib", matplotlib.get_backend())
 import mlxtend; print("mlxtend", mlxtend.__version__)
 """),
 
-    md("""### Locate the dataset (auto-detect — no path editing needed)
+    md("""### Dataset discovery
 
-The notebook looks for the dataset in four places, in this order:
-
-1. `/kaggle/input/market-basket-analysis/*.csv` — **the project's private
-   Kaggle dataset** (add it via *Add Data*). Matches `dataset.csv` *and*
-   `dataset (2).csv` (the filename Kaggle assigns on re-upload).
-2. `/kaggle/input/<anything>/dataset.csv` — any other Kaggle dataset that
-   ships a `dataset.csv`.
-3. `/kaggle/input/<anything>/*.csv` — any CSV you uploaded to Kaggle.
-4. `data/dataset.csv` or `../data/dataset.csv` — local clone of this repo.
-
-If none is found, it raises a clear error telling you what to add.
+The loader does not assume a fixed path. It recursively scans every CSV
+reachable in the environment — Kaggle mounts under `/kaggle/input/` and a
+local clone of the repository under `data/` — and returns the first file
+whose header matches the transaction schema (`transaction_id`,
+`customer_id`, `product_name`, `category`, `quantity`, `price`, `timestamp`,
+`is_anomaly`). Matching on column names, rather than on a directory or
+filename, makes discovery robust to the dataset's title on Kaggle, the
+folder Kaggle mounts it under, and the `(2)` suffix Kaggle appends to a
+re-uploaded file name. The discovery result and the resolved row count are
+printed for traceability.
 """),
 
     code("""# === Locate the dataset =================================================
-def find_dataset() -> str:
-    \"\"\"Return the path to the dataset CSV, auto-detected on Kaggle or local.
+# The transaction schema the loader requires (see config.py / data/README.md).
+REQUIRED_COLS = ["transaction_id", "customer_id", "product_name", "category",
+                 "quantity", "price", "timestamp", "is_anomaly"]
 
-    Priority order (the first match wins):
-      1. The project's own Kaggle dataset 'market-basket-analysis'
-         (private), mounted at /kaggle/input/market-basket-analysis/.
-         Handles the 'dataset (2).csv' filename Kaggle produces on re-upload.
-      2. Any /kaggle/input/<anything>/dataset.csv  (generic Kaggle upload).
-      3. Any /kaggle/input/<anything>/*.csv        (any uploaded CSV).
-      4. data/dataset.csv / ../data/dataset.csv     (local clone of this repo).
+def _has_schema(path: str) -> bool:
+    \"\"\"True if the CSV header at `path` contains every required column.\"\"\"
+    try:
+        header = pd.read_csv(path, nrows=0).columns.tolist()
+    except Exception:
+        return False
+    return all(c in header for c in REQUIRED_COLS)
+
+def find_dataset() -> str:
+    \"\"\"Return the path to the transaction dataset, located by content.
+
+    Scans, in order, the recursive glob `/kaggle/input/**/*.csv` (Kaggle
+    mounts), then the repo's own `data/**/*.csv`, and returns the first CSV
+    whose header matches the transaction schema. Discovery is therefore
+    independent of the dataset title, the mounted folder name, and any
+    re-upload renaming (e.g. `dataset (2).csv`).
     \"\"\"
-    # 1. The project's private Kaggle dataset (slug: kushagradubey09/market-basket-analysis).
-    #    Kaggle mounts it at /kaggle/input/market-basket-analysis/ — pick ANY csv
-    #    inside it (works for 'dataset.csv' AND 'dataset (2).csv').
-    proj_dir = "/kaggle/input/market-basket-analysis"
-    if os.path.isdir(proj_dir):
-        csvs = sorted(glob.glob(os.path.join(proj_dir, "*.csv")))
-        if csvs:
-            return csvs[0]
-    # 2. Any other Kaggle dataset that ships a 'dataset.csv'
-    kaggle_hits = sorted(glob.glob("/kaggle/input/*/dataset.csv"))
-    if kaggle_hits:
-        return kaggle_hits[0]
-    # 3. Any other CSV the user uploaded to Kaggle
-    other_csv = sorted(glob.glob("/kaggle/input/*/*.csv"))
-    if other_csv:
-        return other_csv[0]
-    # 4. Local clone of the repo (run from notebooks/ or repo root)
-    for rel in ("data/dataset.csv", "../data/dataset.csv", "./dataset.csv"):
-        if os.path.exists(rel):
-            return rel
+    search_roots = [
+        "/kaggle/input",                       # Kaggle: any mounted dataset
+        "data", "../data", "../../data",       # local clone (repo root / notebooks/ / subdirs)
+    ]
+    seen = set()
+    for root in search_roots:
+        if not os.path.isdir(root):
+            continue
+        for path in sorted(glob.glob(os.path.join(root, "**", "*.csv"), recursive=True)):
+            if path in seen:
+                continue
+            seen.add(path)
+            if _has_schema(path):
+                return path
     raise FileNotFoundError(
-        "dataset.csv not found.\\n"
-        "On Kaggle: click 'Add Data' and add the dataset 'market-basket-analysis' "
-        "(kushagradubey09/market-basket-analysis), then re-run.\\n"
-        "Locally: run this notebook from the repo root or notebooks/ folder."
+        "No CSV matching the transaction schema was found.\\n"
+        "On Kaggle: attach the 'market-basket-analysis' dataset via 'Add Data' "
+        "so it mounts under /kaggle/input/, then re-run this cell.\\n"
+        "Locally: run this notebook from the repository root or the notebooks/ "
+        "directory so the data/ folder is reachable."
     )
 
 DATA_PATH = find_dataset()
