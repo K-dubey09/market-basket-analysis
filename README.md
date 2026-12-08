@@ -1,5 +1,7 @@
 # 🛒 Market Basket Analysis for Retail Upselling
 
+![verify](https://github.com/K-dubey09/market-basket-analysis/actions/workflows/verify.yml/badge.svg)
+
 An end-to-end **market-basket analysis** project that turns retail transaction
 data into actionable cross-sell recommendations. Mined with **Apriori** and
 **FP-Growth**, served through an interactive **Streamlit** dashboard, and
@@ -61,15 +63,16 @@ Expected schema (one row per basket line item):
 ## 📁 Project layout
 
 ```
-market_basket_analysis/
+market-basket-analysis/
 ├── config.py                  # paths, schema, algorithm knobs
 ├── requirements.txt
 ├── README.md                  # this file
 ├── setup.sh / run.sh          # one-shot setup + launch (macOS / Linux)
 ├── setup.ps1 / run.ps1        # one-shot setup + launch (Windows)
 ├── setup-termux.sh / run-termux.sh  # Android via Termux
+├── .github/workflows/verify.yml  # CI: pipeline + AppTest + notebook + API
 ├── data/
-│   ├── dataset.csv            # 5,000-row retail basket dataset
+│   ├── dataset.csv            # 5,000-row retail basket dataset (the source of truth)
 │   └── README.md              # column dictionary + generation notes
 ├── src/
 │   ├── __init__.py
@@ -78,15 +81,19 @@ market_basket_analysis/
 │   ├── apriori_miner.py       # Apriori wrapper (mlxtend)
 │   ├── fpgrowth_miner.py      # FP-Growth wrapper (mlxtend)
 │   ├── recommender.py         # cross-sell recommender
-│   └── visualizer.py          # matplotlib chart rendering
+│   ├── visualizer.py          # matplotlib chart rendering (static report)
+│   └── interactive.py         # Plotly chart builders (live dashboard)
 ├── app/
-│   └── dashboard.py           # Streamlit 5-page dashboard
+│   └── dashboard.py           # Streamlit 6-page reactive dashboard (entry point)
 ├── api/
 │   └── server.py             # Flask REST API (rules + recommendations as JSON)
 ├── notebooks/
-│   └── analysis.ipynb         # narrative walk-through of the pipeline
+│   └── analysis.ipynb         # standalone EDA notebook — runs on Kaggle or locally
 ├── scripts/
-│   └── run_pipeline.py        # end-to-end batch pipeline
+│   ├── generate_dataset.py    # regenerate data/dataset.csv (random.seed(42))
+│   ├── run_pipeline.py        # end-to-end batch pipeline
+│   ├── build_notebook.py      # regenerates notebooks/analysis.ipynb
+│   └── verify_dashboard.py    # AppTest reactivity check (used by CI)
 └── results/
     ├── charts/                # 12 PNG charts (auto-generated)
     └── rules/                 # rule + itemset CSVs (auto-generated)
@@ -150,6 +157,75 @@ python -m api.server
 The dashboard opens at <http://localhost:8501>; the API at <http://localhost:5000>.
 
 **Prerequisite:** Python 3.10 or newer from <https://python.org>.
+
+---
+
+## ☁️ Run the notebook on Kaggle (standalone)
+
+`notebooks/analysis.ipynb` is **self-contained** — it does not import the
+repo's `src/` package, so it runs on Kaggle with no extra uploads beyond the
+data file. It auto-detects the dataset in three places, in order:
+
+1. `/kaggle/input/<anything>/dataset.csv` (where Kaggle mounts your uploaded dataset)
+2. `/kaggle/input/<anything>/*.csv` (any CSV you uploaded)
+3. `data/dataset.csv` or `../data/dataset.csv` (local clone of this repo)
+
+You never need to edit a path.
+
+### What to upload to Kaggle
+
+| Upload as | File from this repo | Why |
+|---|---|---|
+| **Dataset** → Kaggle → *Add Data* → *New Dataset* | `data/dataset.csv` | The 5,000-row input data |
+| **Notebook** → Kaggle → *Create* → *New Notebook* → *File → Upload Notebook* | `notebooks/analysis.ipynb` | This notebook |
+
+### Steps
+
+1. Go to **Kaggle → Add Data → New Dataset** and upload `data/dataset.csv`.
+   Name it anything (e.g. `market-basket-data`). Kaggle mounts it at
+   `/kaggle/input/market-basket-data/`.
+2. **Create → New Notebook → File → Upload Notebook** and choose
+   `notebooks/analysis.ipynb`.
+3. (Optional) **Settings → Internet → On** only if `mlxtend` is missing —
+   Kaggle usually ships it; the notebook auto-installs it if not.
+4. **Run All.** The first code cell auto-detects the dataset; the notebook
+   cleans, mines Apriori + FP-Growth rules, and renders every chart inline.
+
+> **You do NOT need to upload the Python source** (`src/`, `app/`,
+> `config.py`) to Kaggle. The notebook re-implements the minimal cleaning
+> logic inline and matches the dashboard's defaults, so Kaggle and the
+> dashboard produce the same numbers.
+
+---
+
+## 🚀 Deploy on Streamlit Cloud
+
+The dashboard depends **only on the `.py` files** in `src/`, `app/`, and
+`config.py` — it never imports the notebook. To deploy:
+
+1. Fork / connect this repo at <https://share.streamlit.io>.
+2. Set the **Main file path** to `app/dashboard.py` (repo root = deployment root).
+3. `requirements.txt` at the repo root is picked up automatically.
+4. The bundled `data/dataset.csv` ships with the repo, so the app runs with
+   no configuration. Users can still upload their own XLSX/CSV from the
+   dashboard's *Upload Data* page.
+
+---
+
+## 🔁 Continuous integration
+
+Every push and pull request runs [`.github/workflows/verify.yml`](.github/workflows/verify.yml),
+which:
+
+1. regenerates the dataset if missing and runs the batch pipeline;
+2. asserts the dashboard is reactive with `streamlit.AppTest`
+   (`scripts/verify_dashboard.py`);
+3. executes the notebook headless with `nbclient`;
+4. smoke-tests all six Flask API endpoints.
+
+The badge at the top of this README reflects the latest run.
+
+---
 
 ---
 

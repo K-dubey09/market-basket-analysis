@@ -25,9 +25,14 @@ import random
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta
 
+# Relative paths only — this script writes into the project's own data/ folder
+# regardless of the current working directory, so it works on any machine
+# (local dev, Streamlit Cloud, GitHub Actions, Kaggle after a copy).
+import config
+
 random.seed(42)
 
-OUT_PATH = "/home/z/my-project/download/dataset.csv"
+OUT_PATH = config.DATASET_PATH           # -> <repo>/data/dataset.csv (relative)
 TOTAL_ROWS = 5000
 
 # ---------------------------------------------------------------- 1. Catalog
